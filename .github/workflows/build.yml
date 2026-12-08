@@ -1,0 +1,84 @@
+name: Build
+
+on:
+  push:
+    branches: [main, master]
+    tags: ['v*']
+  workflow_dispatch:
+
+jobs:
+  mod:
+    name: Mod jar (Fabric, Minecraft 1.21.11)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unzip project
+        run: unzip -q -o "$(ls *.zip | head -n1)"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Build
+        working-directory: lyrics-mod-main
+        run: |
+          chmod +x gradlew
+          ./gradlew build -x test --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: artlyrics-mod
+          path: |
+            lyrics-mod-main/build/libs/artlyrics-*.jar
+            !lyrics-mod-main/build/libs/*-sources.jar
+
+  companion:
+    name: Android companion APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unzip project
+        run: unzip -q -o "$(ls *.zip | head -n1)"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.10.2
+
+      - name: Build APK
+        working-directory: lyrics-mod-main/android-companion
+        run: gradle assembleDebug --no-daemon
+
+      - name: Rename APK
+        run: cp lyrics-mod-main/android-companion/app/build/outputs/apk/debug/app-debug.apk Artlyrics-Companion.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: artlyrics-companion-apk
+          path: Artlyrics-Companion.apk
+
+  release:
+    name: Publish release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [mod, companion]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
